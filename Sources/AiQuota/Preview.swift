@@ -35,24 +35,24 @@ enum Preview {
 
     static var typical: [(Provider, ProviderStatus)] {
         [(.claude, status([(.session, nil, 22, 3.5 * 3600), (.weekly, nil, 5, 5.9 * 86400),
-                           (.model, "Fable", 8, 5.9 * 86400)], plan: "Max")),
-         (.codex, status([(.weekly, nil, 7, 6.9 * 86400)], plan: "Pro", resets: 1))]
+                           (.model, "Fable", 8, 5.9 * 86400)], plan: "Max 5x")),
+         (.codex, status([(.weekly, nil, 7, 6.9 * 86400)], plan: "Pro 100", resets: 1))]
     }
 
     /// Like `typical`, but Codex says its reset doesn't apply right now.
     static var resetNotApplicable: [(Provider, ProviderStatus)] {
-        [typical[0], (.codex, status([(.weekly, nil, 7, 6.9 * 86400)], plan: "Pro", resets: 1, usableResets: 0))]
+        [typical[0], (.codex, status([(.weekly, nil, 7, 6.9 * 86400)], plan: "Pro 100", resets: 1, usableResets: 0))]
     }
 
     static var busy: [(Provider, ProviderStatus)] {
         [(.claude, status([(.session, nil, 82, 1.2 * 3600), (.weekly, nil, 95, 1.5 * 86400),
-                           (.model, "Fable", 46, 1.5 * 86400)], plan: "Max")),
-         (.codex, status([(.session, nil, 61, 2 * 3600), (.weekly, nil, 33, 3 * 86400)], plan: "Pro"))]
+                           (.model, "Fable", 46, 1.5 * 86400)], plan: "Max 5x")),
+         (.codex, status([(.session, nil, 61, 2 * 3600), (.weekly, nil, 33, 3 * 86400)], plan: "Pro 100"))]
     }
 
     private static var troubled: [(Provider, ProviderStatus)] {
         [(.claude, status([(.session, nil, 40, -3600), (.weekly, nil, 55, 3 * 86400),
-                           (.model, "Fable", 30, 3 * 86400)], plan: "Max",
+                           (.model, "Fable", 30, 3 * 86400)], plan: "Max 5x",
                           age: 3 * 3600, live: false, issue: .tokenExpired)),
          (.codex, ProviderStatus(snapshot: nil, issue: .network("offline")))]
     }
