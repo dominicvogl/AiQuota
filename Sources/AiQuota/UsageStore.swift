@@ -103,7 +103,10 @@ final class UsageStore {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             // Give the network a moment to come back after sleep.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self?.refresh() }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                self?.refresh()
+            }
         }
     }
 

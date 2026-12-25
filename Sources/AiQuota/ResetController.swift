@@ -18,8 +18,8 @@ final class ResetController {
     private let store: UsageStore
     private let redeemer: CodexResetRedeemer
     /// Asks the user. true only for an explicit yes.
-    var confirm: (Prompt) -> Bool = ResetController.ask
-    var report: (_ title: String, _ text: String) -> Void = ResetController.tell
+    var confirm: @MainActor (Prompt) -> Bool = ResetController.ask
+    var report: @MainActor (_ title: String, _ text: String) -> Void = ResetController.tell
     /// Runs after an attempt, whatever came of it: fetch fresh numbers.
     var afterwards: () -> Void = {}
     private(set) var isBusy = false

@@ -2,7 +2,7 @@ import Foundation
 
 /// German if the system prefers German, English otherwise.
 public enum L10n {
-    public static var isGerman: Bool = Locale.preferredLanguages.first?.hasPrefix("de") ?? false
+    public static let isGerman: Bool = Locale.preferredLanguages.first?.hasPrefix("de") ?? false
 
     public static func t(_ german: String, _ english: String) -> String { isGerman ? german : english }
 
