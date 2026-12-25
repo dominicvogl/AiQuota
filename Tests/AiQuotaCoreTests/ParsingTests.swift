@@ -300,4 +300,53 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(Quota(kind: .weekly, usedPercent: 140).usedPercent, 100)
         XCTAssertEqual(Quota(kind: .weekly, usedPercent: -3).usedPercent, 0)
     }
+
+    // MARK: Numbers that make no sense
+
+    // A provider's answer and the files the CLIs leave behind are outside this app's control.
+    // Whatever number they hold, the app must not crash on it.
+
+    func testNumbersThatAreNoNumbersAreNotRead() {
+        for text in ["nan", "NaN", "inf", "-inf", "infinity"] {
+            XCTAssertNil(JSON.double(text), text)
+        }
+        XCTAssertEqual(JSON.double("12.5"), 12.5)
+        XCTAssertEqual(JSON.double(NSNumber(value: 7)), 7)
+
+        let claude = ClaudeProvider.parseUsage(json("""
+        {"limits": [{"kind": "session", "percent": "nan", "resets_at": null},
+                    {"kind": "weekly_all", "percent": 40, "resets_at": null}]}
+        """))
+        XCTAssertEqual(claude.map(\.kind), [.weekly])
+        XCTAssertEqual(Quota(kind: .weekly, usedPercent: .nan).usedPercent, 0)
+    }
+
+    func testAbsurdNumbersAreShownWithoutCrashing() {
+        let now = Date(timeIntervalSince1970: 1_798_200_000)
+        let quotas = CodexProvider.parseUsage(json("""
+        {"rate_limit": {"primary_window": {"used_percent": 1e300, "limit_window_seconds": 18000, "reset_at": 1e300},
+                        "secondary_window": {"used_percent": 20, "limit_window_seconds": 604800,
+                                             "reset_after_seconds": 1e300}}}
+        """), now: now)
+        XCTAssertEqual(quotas.map(\.usedPercent), [100, 20])
+        XCTAssertNil(quotas[0].resetsAt, "a reset time that can't be a real time is dropped")
+        for quota in quotas {
+            _ = L10n.reset(quota, now: now)
+            _ = L10n.percent(quota.usedPercent)
+        }
+        let groups = StatusIcon.groups(for: [(.codex, ProviderStatus(snapshot: ProviderSnapshot(
+            quotas: quotas, fetchedAt: now, isLive: true)))], now: now, showRemaining: false, showPercent: true)
+        XCTAssertEqual(groups.first?.bars.count, 2)
+
+        for interval in [TimeInterval.infinity, -.infinity, .nan, 1e300, -1e300] {
+            XCTAssertFalse(L10n.duration(interval).isEmpty)
+            XCTAssertFalse(L10n.age(now.addingTimeInterval(-interval), now: now).isEmpty)
+        }
+        XCTAssertFalse(L10n.percent(.nan).isEmpty)
+        XCTAssertFalse(L10n.percent(1e300).isEmpty)
+
+        XCTAssertNil(CodexProvider.parseResetCounts(json(#"{"rate_limit_reset_credits": {"available_count": 1e300}}"#)))
+        XCTAssertNil(ClaudeProvider.parseCredentials(Data(
+            #"{"claudeAiOauth": {"accessToken": "test-token", "expiresAt": 1e300}}"#.utf8))?.expiresAt)
+    }
 }

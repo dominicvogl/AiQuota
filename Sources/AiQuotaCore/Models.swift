@@ -40,7 +40,8 @@ public struct Quota: Equatable, Identifiable, Sendable, Codable {
                 resetsAt: Date? = nil, windowSeconds: TimeInterval? = nil) {
         self.kind = kind
         self.modelName = modelName
-        self.usedPercent = min(max(usedPercent, 0), 100)
+        // Not-a-number would slip through min/max.
+        self.usedPercent = usedPercent.isNaN ? 0 : min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
         self.windowSeconds = windowSeconds
     }

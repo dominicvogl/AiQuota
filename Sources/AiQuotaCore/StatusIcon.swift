@@ -123,7 +123,7 @@ public enum StatusIcon {
                 let shown = showRemaining ? quota.remainingPercent : quota.usedPercent
                 return IconBar(fraction: shown / 100,
                                severity: Severity(usedPercent: quota.usedPercent),
-                               text: showPercent ? String(Int(shown.rounded())) : nil,
+                               text: showPercent ? String(Int(saturating: shown)) : nil,
                                label: label, shortLabel: short)
             }
             return IconGroup(provider: provider, bars: bars, dimmed: status.isStale(at: now))

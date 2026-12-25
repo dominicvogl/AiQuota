@@ -38,13 +38,13 @@ public enum L10n {
     }
 
     public static func percent(_ value: Double) -> String {
-        let rounded = Int(value.rounded())
+        let rounded = Int(saturating: value)
         return isGerman ? "\(rounded) %" : "\(rounded)%"
     }
 
     /// "5 T 23 Std" / "3 Std 51 Min" / "12 Min" (English: "5d 23h" / "3h 51m" / "12m")
     public static func duration(_ interval: TimeInterval) -> String {
-        let minutes = max(Int((interval / 60).rounded()), 1)
+        let minutes = max(Int(saturating: interval / 60), 1)
         let (d, h, m) = (minutes / 1440, (minutes % 1440) / 60, minutes % 60)
         if d > 0 { return isGerman ? "\(d) T \(h) Std" : "\(d)d \(h)h" }
         if h > 0 { return isGerman ? "\(h) Std \(m) Min" : "\(h)h \(m)m" }

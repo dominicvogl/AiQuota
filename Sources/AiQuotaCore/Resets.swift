@@ -94,7 +94,7 @@ extension CodexProvider {
     public static func parseResetCounts(_ usage: [String: Any]) -> (held: Int, usableNow: Int?)? {
         guard let block = usage["rate_limit_reset_credits"] as? [String: Any] else { return nil }
         func count(_ key: String) -> Int? {
-            JSON.double(block[key]).flatMap { $0 >= 0 ? Int($0.rounded(.down)) : nil }
+            JSON.double(block[key]).flatMap { $0 >= 0 ? Int(exactly: $0.rounded(.down)) : nil }
         }
         guard let held = count("available_count") else { return nil }
         return (held, count("applicable_available_count"))
@@ -108,7 +108,7 @@ extension CodexProvider {
                   credit["status"] as? String == "available",
                   (credit["is_supported_by_plan"] as? Bool) != false else { return nil }
             let expiresAt = (credit["expires_at"] as? String).flatMap(Timestamp.parse)
-                ?? (credit["expires_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+                ?? Timestamp.epoch((credit["expires_at"] as? NSNumber)?.doubleValue)
             if let expiresAt, expiresAt <= now { return nil }
             return ResetCredit(id: id, expiresAt: expiresAt)
         }
