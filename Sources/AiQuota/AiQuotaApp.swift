@@ -83,6 +83,17 @@ enum AiQuotaApp {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
 
+        /// The value that follows `flag`. A flag without one ends the run: it must not fall
+        /// through to starting the menu bar app, the one mode in which resets can be spent.
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag) else { return nil }
+            guard arguments.indices.contains(index + 1) else {
+                FileHandle.standardError.write(Data("\(flag) needs a value\n".utf8))
+                exit(2)
+            }
+            return arguments[index + 1]
+        }
+
         if arguments.contains("--dump") {
             let done = DispatchSemaphore(value: 0)
             Task.detached {
@@ -93,9 +104,9 @@ enum AiQuotaApp {
             exit(0)
         }
 
-        if let index = arguments.firstIndex(of: "--render"), arguments.indices.contains(index + 1) {
+        if let folder = value(after: "--render") {
             do {
-                try Preview.render(into: URL(fileURLWithPath: arguments[index + 1]))
+                try Preview.render(into: URL(fileURLWithPath: folder))
                 exit(0)
             } catch {
                 FileHandle.standardError.write(Data("render failed: \(error)\n".utf8))
@@ -113,17 +124,17 @@ enum AiQuotaApp {
             exit(0)
         }
 
-        if let index = arguments.firstIndex(of: "--login-item"), arguments.indices.contains(index + 1) {
-            exit(LoginItem.run(arguments[index + 1]) ? 0 : 1)
+        if let command = value(after: "--login-item") {
+            exit(LoginItem.run(command) ? 0 : 1)
         }
 
-        if let index = arguments.firstIndex(of: "--selftest"), arguments.indices.contains(index + 1) {
-            exit(SelfTest.run(into: URL(fileURLWithPath: arguments[index + 1])) ? 0 : 1)
+        if let folder = value(after: "--selftest") {
+            exit(SelfTest.run(into: URL(fileURLWithPath: folder)) ? 0 : 1)
         }
 
-        if let index = arguments.firstIndex(of: "--appicon"), arguments.indices.contains(index + 1) {
+        if let folder = value(after: "--appicon") {
             do {
-                try AppIcon.write(iconset: URL(fileURLWithPath: arguments[index + 1]))
+                try AppIcon.write(iconset: URL(fileURLWithPath: folder))
                 exit(0)
             } catch {
                 FileHandle.standardError.write(Data("app icon failed: \(error)\n".utf8))
