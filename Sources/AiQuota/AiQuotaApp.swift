@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // timed test run. Every other mode leaves the gate shut.
         if ProcessInfo.processInfo.environment["AIQUOTA_EXIT_AFTER"] == nil { ResetGate.arm() }
         let resets = ResetController(store: store, redeemer: CodexResetRedeemer(
-            transport: LiveResetTransport(), log: { ResetLog.write($0) }))
+            transport: LiveResetTransport(), log: { ResetLog.write($0) }, memory: UnsettledResetFile()))
         resets.afterwards = { [store] in store.refreshAfterReset() }
 
         let controller = StatusController(store: store, resets: resets)

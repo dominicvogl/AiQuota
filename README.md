@@ -107,7 +107,10 @@ Einlösen wahrscheinlich nichts bringt.
    heißt es „unklar“. Ein erneuter Versuch schaut dann zuerst in die Liste: Ist der Reset
    von damals verschwunden, wird nichts gesendet (er wurde eingelöst oder ist verfallen).
    Steht er noch da, wird genau dieselbe Anfrage mit derselben Kennung wiederholt, statt
-   einen zweiten Reset anzufordern.
+   einen zweiten Reset anzufordern. Das gilt auch nach einem Neustart der App: Bevor die
+   Anfrage rausgeht, legt die App ihre zwei Kennungen (Reset und Anfrage, kein Token) in
+   `~/Library/Application Support/AiQuota/pending-reset.json` ab und löscht die Datei, sobald
+   eine eindeutige Antwort da ist. Lässt sich die Datei nicht schreiben, wird nichts gesendet.
 
 Jeder Versuch hinterlässt eine Zeile in `~/Library/Logs/AiQuota/resets.log` (Zeit,
 HTTP-Status, Ergebnis-Code – keine Tokens, keine Kennungen).

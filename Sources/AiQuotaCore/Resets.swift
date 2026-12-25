@@ -184,6 +184,57 @@ extension CodexProvider {
     }
 }
 
+// MARK: The request without an answer
+
+/// A request to use a reset that has no clear answer yet: which reset, under which key.
+public struct UnsettledReset: Equatable, Sendable, Codable {
+    public var creditID: String
+    public var requestID: String
+
+    public init(creditID: String, requestID: String) {
+        self.creditID = creditID
+        self.requestID = requestID
+    }
+
+    /// Both ids look like ids. Anything else would never be sent anyway.
+    var isWellFormed: Bool {
+        CodexProvider.isSafeID(creditID, maxLength: 80) && CodexProvider.isSafeID(requestID, maxLength: 64)
+    }
+}
+
+/// Keeps the one unsettled request, so it outlasts a restart of the app.
+public protocol UnsettledResetStore: Sendable {
+    func load() -> UnsettledReset?
+    /// nil forgets it. Throws if that could not be written down.
+    func save(_ attempt: UnsettledReset?) throws
+}
+
+/// A small file only the user can read. It holds the two ids of the request, never a token.
+public struct UnsettledResetFile: UnsettledResetStore {
+    public static let standardURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/AiQuota/pending-reset.json")
+
+    let url: URL
+
+    public init(url: URL = UnsettledResetFile.standardURL) { self.url = url }
+
+    public func load() -> UnsettledReset? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(UnsettledReset.self, from: data)
+    }
+
+    public func save(_ attempt: UnsettledReset?) throws {
+        let files = FileManager.default
+        guard let attempt else {
+            if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
+            return
+        }
+        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(attempt).write(to: url, options: .atomic)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}
+
 // MARK: Using a reset
 
 /// Uses one Codex reset: re-reads the list, takes the reset that expires first and sends
@@ -195,22 +246,38 @@ public actor CodexResetRedeemer {
     private let newRequestID: @Sendable () -> String
     private let log: @Sendable (String) -> Void
 
+    private let memory: (any UnsettledResetStore)?
+
     private var inFlight = false
     /// A request that got no clear answer. The next attempt repeats exactly this pair, so the
-    /// server can say "already done" instead of spending a second reset.
-    private var unsettled: (creditID: String, requestID: String)?
+    /// server can say "already done" instead of spending a second reset. Also kept in `memory`,
+    /// if there is one, so a restart of the app doesn't lose it.
+    private var unsettled: UnsettledReset?
 
     public init(transport: any ResetTransport,
                 auth: @escaping @Sendable () -> CodexProvider.Auth? = { CodexProvider.loadAuth() },
                 listCredits: @escaping @Sendable (CodexProvider.Auth) async throws -> [ResetCredit]
                     = { try await CodexProvider.fetchResetCredits(auth: $0) },
                 newRequestID: @escaping @Sendable () -> String = { UUID().uuidString },
-                log: @escaping @Sendable (String) -> Void = { _ in }) {
+                log: @escaping @Sendable (String) -> Void = { _ in },
+                memory: (any UnsettledResetStore)? = nil) {
         self.transport = transport
         self.auth = auth
         self.listCredits = listCredits
         self.newRequestID = newRequestID
         self.log = log
+        self.memory = memory
+
+        // Without `memory` (tests, `--selftest`) nothing is read from or written to disk.
+        let remembered = memory?.load()
+        if let remembered, !remembered.isWellFormed {
+            // It could never be sent and would block every later attempt: better forgotten.
+            log("codex reset: the remembered request has ids this app doesn't trust, dropped")
+            try? memory?.save(nil)
+            unsettled = nil
+        } else {
+            unsettled = remembered
+        }
     }
 
     public func redeem() async -> ResetOutcome {
@@ -228,22 +295,35 @@ public actor CodexResetRedeemer {
             return finish(.notSent("the list of resets could not be read"), note: "list read failed")
         }
 
-        let creditID: String, requestID: String
+        let attempt: UnsettledReset, isRepeat: Bool
         if let pending = unsettled {
             // An earlier request got no clear answer. If its reset is gone, it landed (or expired):
             // don't touch another one. If it is still there, repeat exactly that request.
             guard credits.contains(where: { $0.id == pending.creditID }) else {
-                unsettled = nil
+                forget()
                 return finish(.earlierResetGone, note: "pinned reset no longer listed")
             }
-            (creditID, requestID) = pending
+            (attempt, isRepeat) = (pending, true)
         } else {
             guard let first = credits.first else { return finish(.noCredit, note: "list has no usable reset") }
-            (creditID, requestID) = (first.id, newRequestID())
+            (attempt, isRepeat) = (UnsettledReset(creditID: first.id, requestID: newRequestID()), false)
         }
 
-        guard let request = CodexProvider.consumeRequest(creditID: creditID, requestID: requestID, auth: auth) else {
+        guard let request = CodexProvider.consumeRequest(creditID: attempt.creditID, requestID: attempt.requestID,
+                                                         auth: auth) else {
             return finish(.notSent("the reset has an id this app doesn't trust"), note: "malformed id")
+        }
+
+        // Written down before the request leaves: if the app quits or crashes while the answer
+        // is still out, the next attempt knows which pair to repeat. If it can't be written
+        // down, nothing is sent.
+        if !isRepeat {
+            do {
+                try memory?.save(attempt)
+            } catch {
+                return finish(.notSent("the request could not be written down first"), note: "pending request not saved")
+            }
+            unsettled = attempt
         }
 
         let outcome: ResetOutcome
@@ -253,7 +333,9 @@ public actor CodexResetRedeemer {
             outcome = CodexProvider.consumeOutcome(status: answer.status, body: answer.body)
             note = "HTTP \(answer.status), code \(CodexProvider.resultCode(answer.body) ?? "-")"
         } catch let error as ResetTransportError {
-            // Stopped before the network: certainly nothing was spent.
+            // Stopped before the network: certainly nothing was spent. A pair that was already
+            // waiting for its answer keeps waiting; one made just now is not needed.
+            if !isRepeat { forget() }
             return finish(.notSent(error == .notArmed ? "sending is switched off in this run" : "unexpected request"),
                           note: "blocked: \(error)")
         } catch {
@@ -261,12 +343,19 @@ public actor CodexResetRedeemer {
             note = "no answer (\((error as? URLError)?.code.rawValue ?? 0))"
         }
 
-        if case .unconfirmed = outcome {
-            unsettled = (creditID, requestID)
-        } else {
-            unsettled = nil
-        }
+        // Only a clear answer settles the request. Until then the pair stays.
+        if case .unconfirmed = outcome {} else { forget() }
         return finish(outcome, note: note)
+    }
+
+    private func forget() {
+        unsettled = nil
+        do {
+            try memory?.save(nil)
+        } catch {
+            // Harmless: the next attempt finds the pair, sees its reset is settled and drops it.
+            log("codex reset: the settled request could not be removed from disk")
+        }
     }
 
     private func finish(_ outcome: ResetOutcome, note: String) -> ResetOutcome {

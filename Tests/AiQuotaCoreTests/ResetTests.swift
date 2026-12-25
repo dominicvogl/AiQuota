@@ -8,6 +8,8 @@ final class RecordingTransport: ResetTransport, @unchecked Sendable {
     private var script: [Result<(status: Int, body: Data), Error>]
     private var recorded: [URLRequest] = []
     var delay: UInt64 = 0
+    /// Runs while a request is "on its way", before its answer is handed back.
+    var whileSending: (() -> Void)?
 
     init(_ script: [Result<(status: Int, body: Data), Error>]) { self.script = script }
 
@@ -23,7 +25,31 @@ final class RecordingTransport: ResetTransport, @unchecked Sendable {
             return script.isEmpty ? .failure(URLError(.badServerResponse)) : script.removeFirst()
         }
         if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+        whileSending?()
         return try next.get()
+    }
+}
+
+/// Stands in for the file that keeps an unsettled request across restarts.
+final class MemoryStore: UnsettledResetStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: UnsettledReset?
+    private var failing = false
+
+    init(_ kept: UnsettledReset? = nil) { self.kept = kept }
+
+    var refusesToSave: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+
+    func load() -> UnsettledReset? { lock.withLock { kept } }
+
+    func save(_ attempt: UnsettledReset?) throws {
+        try lock.withLock {
+            if failing { throw CocoaError(.fileWriteNoPermission) }
+            kept = attempt
+        }
     }
 }
 
@@ -48,10 +74,11 @@ final class ResetTests: XCTestCase {
 
     private func redeemer(_ transport: ResetTransport, credits: [ResetCredit] = [ResetCredit(id: "RateLimitResetCredit_a")],
                           lists: Counter = Counter(), ids: Counter = Counter(),
-                          auth: CodexProvider.Auth? = CodexProvider.Auth(accessToken: "test-token")) -> CodexResetRedeemer {
+                          auth: CodexProvider.Auth? = CodexProvider.Auth(accessToken: "test-token"),
+                          memory: MemoryStore? = nil) -> CodexResetRedeemer {
         CodexResetRedeemer(transport: transport, auth: { auth },
                            listCredits: { _ in _ = lists.next(); return credits },
-                           newRequestID: { "request-\(ids.next())" })
+                           newRequestID: { "request-\(ids.next())" }, memory: memory)
     }
 
     // MARK: Reading
@@ -277,6 +304,105 @@ final class ResetTests: XCTestCase {
         }
         let outcome = await redeemer(LiveResetTransport()).redeem()
         XCTAssertEqual(outcome, .notSent("sending is switched off in this run"))
+    }
+
+    // MARK: Across a restart
+
+    // Each `redeemer(...)` below is one run of the app; the store is what stays between them.
+
+    private let twoCredits = [ResetCredit(id: "RateLimitResetCredit_a"), ResetCredit(id: "RateLimitResetCredit_b")]
+
+    func testThePairIsWrittenDownBeforeTheRequestLeavesAndForgottenAfterAClearAnswer() async {
+        let store = MemoryStore()
+        let transport = RecordingTransport.answering("reset")
+        var seenWhileSending: UnsettledReset?
+        transport.whileSending = { seenWhileSending = store.load() }
+
+        let outcome = await redeemer(transport, memory: store).redeem()
+        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(seenWhileSending, UnsettledReset(creditID: "RateLimitResetCredit_a", requestID: "request-1"),
+                       "a quit or crash while the answer is out must not lose the pair")
+        XCTAssertNil(store.load(), "a settled request leaves nothing behind")
+    }
+
+    func testAfterARestartALostAnswerIsAskedAgainWithTheSamePair() async {
+        let store = MemoryStore()
+        let lost = RecordingTransport([.failure(URLError(.timedOut))])
+        let first = await redeemer(lost, credits: twoCredits, memory: store).redeem()
+        XCTAssertEqual(first, .unconfirmed("no answer"))
+        XCTAssertEqual(store.load(), UnsettledReset(creditID: "RateLimitResetCredit_a", requestID: "request-1"))
+
+        // The app starts again: nothing but the store carries over.
+        let afterRestart = RecordingTransport([.success((200, Data(#"{"code":"already_redeemed"}"#.utf8)))])
+        let ids = Counter()
+        let second = await redeemer(afterRestart, credits: twoCredits, ids: ids, memory: store).redeem()
+        XCTAssertEqual(second, .alreadyUsed)
+        XCTAssertEqual(body(afterRestart.requests[0]), body(lost.requests[0]), "same reset, same key")
+        XCTAssertEqual(ids.value, 0, "the retry must not mint a new key")
+        XCTAssertNil(store.load())
+    }
+
+    func testAfterARestartAResetThatIsGoneIsNotChasedWithAnotherOne() async {
+        let store = MemoryStore(UnsettledReset(creditID: "RateLimitResetCredit_a", requestID: "request-old"))
+        let transport = RecordingTransport.answering("reset")
+        let outcome = await redeemer(transport, credits: [ResetCredit(id: "RateLimitResetCredit_b")], memory: store).redeem()
+        XCTAssertEqual(outcome, .earlierResetGone)
+        XCTAssertTrue(transport.requests.isEmpty, "the other reset must not be spent to make up for it")
+        XCTAssertNil(store.load())
+    }
+
+    func testARunThatMayNotSendLeavesAWaitingPairAloneAndKeepsNoneOfItsOwn() async {
+        // `LiveResetTransport` refuses here, as in a timed test run of the app: the gate is shut.
+        let waiting = UnsettledReset(creditID: "RateLimitResetCredit_a", requestID: "request-old")
+        let kept = MemoryStore(waiting)
+        let repeated = await redeemer(LiveResetTransport(), memory: kept).redeem()
+        XCTAssertEqual(repeated, .notSent("sending is switched off in this run"))
+        XCTAssertEqual(kept.load(), waiting, "the pair from the real attempt is still needed")
+
+        let empty = MemoryStore()
+        let fresh = await redeemer(LiveResetTransport(), memory: empty).redeem()
+        XCTAssertEqual(fresh, .notSent("sending is switched off in this run"))
+        XCTAssertNil(empty.load(), "a request that never left needs no pair")
+    }
+
+    func testNothingIsSentIfThePairCannotBeWrittenDown() async {
+        let store = MemoryStore()
+        store.refusesToSave = true
+        let transport = RecordingTransport.answering("reset")
+        let outcome = await redeemer(transport, memory: store).redeem()
+        XCTAssertEqual(outcome, .notSent("the request could not be written down first"))
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
+    func testARememberedPairWithUntrustedIDsIsDropped() async {
+        let store = MemoryStore(UnsettledReset(creditID: "RateLimitResetCredit_a", requestID: "not an id\n"))
+        let transport = RecordingTransport.answering("reset")
+        let outcome = await redeemer(transport, memory: store).redeem()
+        XCTAssertEqual(outcome, .done, "a pair that could never be sent must not block every later attempt")
+        XCTAssertEqual(body(transport.requests[0])["redeem_request_id"], "request-1")
+        XCTAssertNil(store.load())
+    }
+
+    func testThePendingFileRoundTripsAndIsPrivate() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AiQuotaTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("nested/pending-reset.json")
+        let file = UnsettledResetFile(url: url)
+        XCTAssertNil(file.load())
+        try file.save(nil)
+
+        let attempt = UnsettledReset(creditID: "RateLimitResetCredit_a", requestID: "request-1")
+        try file.save(attempt)
+        XCTAssertEqual(UnsettledResetFile(url: url).load(), attempt)
+        let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+
+        try Data("not json".utf8).write(to: url)
+        XCTAssertNil(file.load(), "a file that can't be read counts as no pending request")
+
+        try file.save(attempt)
+        try file.save(nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     func testSnapshotsWithoutAResetCountStillDecode() throws {
