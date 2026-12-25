@@ -130,7 +130,9 @@ enum ResetLog {
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: Data(line.utf8))
         } else {
-            try? Data(line.utf8).write(to: file)
+            // New file: readable by the user only.
+            FileManager.default.createFile(atPath: file.path, contents: Data(line.utf8),
+                                           attributes: [.posixPermissions: 0o600])
         }
         Diagnostics.log(message)
     }
