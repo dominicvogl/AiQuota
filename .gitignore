@@ -1,0 +1,8 @@
+.build/
+.build-native/
+build/
+.swiftpm/
+.DS_Store
+*.xcodeproj
+xcuserdata/
+.claude/
