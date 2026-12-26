@@ -18,8 +18,8 @@ final class ResetController {
     private let store: UsageStore
     private let redeemer: CodexResetRedeemer
     /// Asks the user. true only for an explicit yes.
-    var confirm: (Prompt) -> Bool = ResetController.ask
-    var report: (_ title: String, _ text: String) -> Void = ResetController.tell
+    var confirm: @MainActor (Prompt) -> Bool = ResetController.ask
+    var report: @MainActor (_ title: String, _ text: String) -> Void = ResetController.tell
     /// Runs after an attempt, whatever came of it: fetch fresh numbers.
     var afterwards: () -> Void = {}
     private(set) var isBusy = false
@@ -130,7 +130,9 @@ enum ResetLog {
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: Data(line.utf8))
         } else {
-            try? Data(line.utf8).write(to: file)
+            // New file: readable by the user only.
+            FileManager.default.createFile(atPath: file.path, contents: Data(line.utf8),
+                                           attributes: [.posixPermissions: 0o600])
         }
         Diagnostics.log(message)
     }

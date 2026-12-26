@@ -99,11 +99,12 @@ public enum ClaudeProvider {
         guard let root = stateFile(),
               let cached = root["cachedUsageUtilization"] as? [String: Any],
               let usage = cached["utilization"] as? [String: Any],
-              let fetchedAtMs = JSON.double(cached["fetchedAtMs"]) else { return nil }
+              let fetchedAt = Timestamp.epoch(JSON.double(cached["fetchedAtMs"]).map { $0 / 1000 })
+        else { return nil }
         let quotas = parseUsage(usage)
         guard !quotas.isEmpty else { return nil }
         return ProviderSnapshot(quotas: quotas, plan: cachedPlan(),
-                                fetchedAt: Date(timeIntervalSince1970: fetchedAtMs / 1000), isLive: false)
+                                fetchedAt: fetchedAt, isLive: false)
     }
 
     private static func cachedPlan() -> String? {
@@ -178,7 +179,7 @@ public enum ClaudeProvider {
         guard let root = JSON.object(data),
               let oauth = root["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String, !token.isEmpty else { return nil }
-        let expiresAt = JSON.double(oauth["expiresAt"]).map { Date(timeIntervalSince1970: $0 / 1000) }
+        let expiresAt = Timestamp.epoch(JSON.double(oauth["expiresAt"]).map { $0 / 1000 })
         let plan = (oauth["subscriptionType"] as? String)
             .flatMap { planName($0, tier: oauth["rateLimitTier"] as? String) }
         return Credentials(accessToken: token, expiresAt: expiresAt, plan: plan)

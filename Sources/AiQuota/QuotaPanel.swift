@@ -118,26 +118,26 @@ private struct QuotaRow: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(L10n.label(for: quota))
-                    .font(.system(size: 12, weight: .medium))
-                Spacer()
-                Text(showRemaining ? left : used)
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(severity == .normal ? Color.primary : tint)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(L10n.label(for: quota))
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Text(showRemaining ? left : used)
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(severity == .normal ? Color.primary : tint)
+                }
+                LevelBar(fraction: (showRemaining ? quota.remainingPercent : quota.usedPercent) / 100,
+                         marker: quota.elapsedFraction(at: now).map { showRemaining ? 1 - $0 : $0 },
+                         tint: tint)
+                HStack {
+                    Text(L10n.reset(quota, now: now) ?? " ")
+                    Spacer()
+                    Text(showRemaining ? used : left)
+                }
+                .font(.system(size: 10.5).monospacedDigit())
+                .foregroundStyle(.secondary)
             }
-            LevelBar(fraction: (showRemaining ? quota.remainingPercent : quota.usedPercent) / 100,
-                     marker: quota.elapsedFraction(at: now).map { showRemaining ? 1 - $0 : $0 },
-                     tint: tint)
-            HStack {
-                Text(L10n.reset(quota, now: now) ?? " ")
-                Spacer()
-                Text(showRemaining ? used : left)
-            }
-            .font(.system(size: 10.5).monospacedDigit())
-            .foregroundStyle(.secondary)
-        }
         }
     }
 }

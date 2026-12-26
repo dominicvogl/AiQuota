@@ -17,6 +17,8 @@ final class UsageStore {
 
     private var backoff: [Provider: TimeInterval] = [:]
     private var timer: Timer?
+    /// A reset was attempted while a refresh was under way: ask once more when that one is done.
+    private var refreshAgain = false
 
     // MARK: Codex limit resets
 
@@ -68,7 +70,8 @@ final class UsageStore {
     func refreshAfterReset() {
         creditsReadAt = nil
         codexCredits = []
-        refresh(manual: true)
+        // A refresh already under way may have asked before the reset, so its numbers don't count.
+        if isRefreshing { refreshAgain = true } else { refresh(manual: true) }
     }
 
     /// Fixed list without fetching — for `--selftest`.
@@ -103,7 +106,10 @@ final class UsageStore {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             // Give the network a moment to come back after sleep.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self?.refresh() }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                self?.refresh()
+            }
         }
     }
 
@@ -155,6 +161,10 @@ final class UsageStore {
             Diagnostics.log(Diagnostics.describe(self.statuses))
             self.onChange?()
             if fetched[.codex]?.issue == nil, fetched[.codex] != nil { self.readCodexCreditsIfDue() }
+            if self.refreshAgain {
+                self.refreshAgain = false
+                self.refresh(manual: true)
+            }
         }
     }
 

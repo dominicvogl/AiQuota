@@ -5,19 +5,25 @@ enum JSON {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
+    /// A number, also when it came as text. "nan" and "inf" parse as numbers too, but nothing
+    /// here can work with them, so they count as missing.
     static func double(_ value: Any?) -> Double? {
+        let number: Double?
         switch value {
-        case let n as NSNumber: return n.doubleValue
-        case let s as String: return Double(s)
-        default: return nil
+        case let n as NSNumber: number = n.doubleValue
+        case let s as String: number = Double(s)
+        default: number = nil
         }
+        return number.flatMap { $0.isFinite ? $0 : nil }
     }
 
     /// Key paths with value types only — for checking a schema without printing any values.
     static func shape(_ value: Any, prefix: String = "") -> [String] {
         switch value {
         case let dict as [String: Any]:
-            return dict.keys.sorted().flatMap { shape(dict[$0]!, prefix: prefix.isEmpty ? $0 : "\(prefix).\($0)") }
+            return dict.sorted { $0.key < $1.key }.flatMap { key, value in
+                shape(value, prefix: prefix.isEmpty ? key : "\(prefix).\(key)")
+            }
         case let array as [Any]:
             guard let first = array.first else { return ["\(prefix)[]"] }
             return shape(first, prefix: "\(prefix)[]")
@@ -29,7 +35,30 @@ enum JSON {
     }
 }
 
+extension Int {
+    /// Rounds without ever trapping: not-a-number becomes 0, anything out of range the nearest
+    /// bound. `Int(_:)` crashes on both, and these numbers come from outside the app.
+    init(saturating value: Double) {
+        if value.isNaN {
+            self = 0
+        } else if value >= Double(Int.max) {
+            self = .max
+        } else if value <= Double(Int.min) {
+            self = .min
+        } else {
+            self = Int(value.rounded())
+        }
+    }
+}
+
 enum Timestamp {
+    /// Seconds since 1970 as a date. nil for anything that can't be a real time (before 1970,
+    /// after 2100): a broken answer must not turn into a countdown of billions of years.
+    static func epoch(_ seconds: Double?) -> Date? {
+        guard let seconds, (0...4_102_444_800).contains(seconds) else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+
     /// ISO-8601 with or without fractional seconds ("2026-12-24T12:00:00.123456+00:00").
     static func parse(_ string: String) -> Date? {
         let formatter = ISO8601DateFormatter()

@@ -61,7 +61,7 @@ public enum StatusIcon {
     static let labelGap: CGFloat = 1.5
     /// Between two bars that carry a number or a label beside them, so each stays with its own bar.
     static let annotatedBarGap: CGFloat = 4.5
-    static let textFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+    static var textFont: NSFont { .monospacedDigitSystemFont(ofSize: 10, weight: .medium) }
 
     static func labelFont(_ placement: LabelPlacement) -> NSFont {
         switch placement {
@@ -123,7 +123,7 @@ public enum StatusIcon {
                 let shown = showRemaining ? quota.remainingPercent : quota.usedPercent
                 return IconBar(fraction: shown / 100,
                                severity: Severity(usedPercent: quota.usedPercent),
-                               text: showPercent ? String(Int(shown.rounded())) : nil,
+                               text: showPercent ? String(Int(saturating: shown)) : nil,
                                label: label, shortLabel: short)
             }
             return IconGroup(provider: provider, bars: bars, dimmed: status.isStale(at: now))

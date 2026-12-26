@@ -68,7 +68,7 @@ public enum CodexProvider {
             guard let window = rateLimit[key] as? [String: Any],
                   let used = JSON.double(window["used_percent"]) else { return nil }
             let seconds = JSON.double(window["limit_window_seconds"])
-            var resetsAt = JSON.double(window["reset_at"]).map { Date(timeIntervalSince1970: $0) }
+            var resetsAt = Timestamp.epoch(JSON.double(window["reset_at"]))
             if resetsAt == nil, let after = JSON.double(window["reset_after_seconds"]) {
                 resetsAt = now.addingTimeInterval(after)
             }
@@ -88,7 +88,7 @@ public enum CodexProvider {
             guard let window = limits[key] as? [String: Any],
                   let used = JSON.double(window["used_percent"]) else { return nil }
             let seconds = JSON.double(window["window_minutes"]).map { $0 * 60 }
-            let resetsAt = JSON.double(window["resets_at"]).map { Date(timeIntervalSince1970: $0) }
+            let resetsAt = Timestamp.epoch(JSON.double(window["resets_at"]))
             return Quota(kind: kind(forWindow: seconds), usedPercent: used,
                          resetsAt: resetsAt, windowSeconds: seconds)
         }
