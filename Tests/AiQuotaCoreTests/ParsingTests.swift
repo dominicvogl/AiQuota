@@ -63,6 +63,19 @@ final class ParsingTests: XCTestCase {
         XCTAssertNil(ClaudeProvider.parseCredentials(Data("{}".utf8)))
     }
 
+    func testClaudePlanNames() {
+        XCTAssertEqual(ClaudeProvider.planName("max", tier: "default_claude_max_5x"), "Max 5x")
+        XCTAssertEqual(ClaudeProvider.planName("claude_max", tier: "default_claude_max_20x"), "Max 20x")
+        XCTAssertEqual(ClaudeProvider.planName("max", tier: "something_else"), "Max")
+        XCTAssertEqual(ClaudeProvider.planName("max"), "Max")
+        XCTAssertEqual(ClaudeProvider.planName("pro", tier: "default_claude_ai"), "Pro")
+        let credentials = ClaudeProvider.parseCredentials(Data("""
+        {"claudeAiOauth": {"accessToken": "test-token", "subscriptionType": "max",
+                           "rateLimitTier": "default_claude_max_5x"}}
+        """.utf8))
+        XCTAssertEqual(credentials?.plan, "Max 5x")
+    }
+
     // MARK: Codex
 
     func testCodexUsageWeeklyOnly() {
@@ -99,8 +112,17 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(snapshot?.quotas.first?.usedPercent, 5)
         XCTAssertEqual(snapshot?.quotas.first?.windowSeconds, 604800)
         XCTAssertEqual(snapshot?.isLive, false)
-        XCTAssertEqual(snapshot?.plan, "Prolite")
+        XCTAssertEqual(snapshot?.plan, "Pro 100")
         XCTAssertEqual(snapshot?.fetchedAt, Timestamp.parse("2026-12-25T13:07:12Z"))
+    }
+
+    func testCodexPlanNames() {
+        XCTAssertEqual(CodexProvider.planName("prolite"), "Pro 100")
+        XCTAssertEqual(CodexProvider.planName("pro"), "Pro 200")
+        XCTAssertEqual(CodexProvider.planName("promax"), "Pro 500")
+        XCTAssertEqual(CodexProvider.planName("plus"), "Plus")
+        XCTAssertEqual(CodexProvider.planName("edu_plus"), "Edu Plus")
+        XCTAssertNil(CodexProvider.planName(""))
     }
 
     func testCodexLogLineIgnoresOtherLimitIDs() {

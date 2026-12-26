@@ -105,9 +105,15 @@ public enum CodexProvider {
         return seconds < 86400 ? .session : .weekly
     }
 
+    /// The three Pro tiers are sold as Pro 100, 200 and 500, but reported under internal names.
     static func planName(_ raw: Any?) -> String? {
         guard let raw = raw as? String, !raw.isEmpty else { return nil }
-        return raw.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        switch raw.lowercased() {
+        case "prolite": return "Pro 100"
+        case "pro": return "Pro 200"
+        case "promax": return "Pro 500"
+        default: return raw.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        }
     }
 
     // MARK: What the Codex CLI left on disk

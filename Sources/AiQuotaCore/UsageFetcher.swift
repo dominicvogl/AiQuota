@@ -57,7 +57,9 @@ public enum RefreshPolicy {
 /// The last numbers this app fetched itself, kept across restarts — so a start with an
 /// expired login shows yesterday's real numbers (marked as old) instead of nothing.
 enum LastLive {
-    private static func key(_ provider: Provider) -> String { "lastLive.\(provider.rawValue)" }
+    /// The snapshot holds the plan name as displayed, so bump the version when plan names
+    /// change — otherwise the old name shows up again after a restart.
+    private static func key(_ provider: Provider) -> String { "lastLive.v2.\(provider.rawValue)" }
 
     static func save(_ snapshot: ProviderSnapshot, for provider: Provider) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }

@@ -109,12 +109,17 @@ public enum ClaudeProvider {
     private static func cachedPlan() -> String? {
         guard let account = stateFile()?["oauthAccount"] as? [String: Any],
               let type = account["organizationType"] as? String else { return nil }
-        return planName(type)
+        return planName(type, tier: account["organizationRateLimitTier"] as? String)
     }
 
-    static func planName(_ raw: String) -> String? {
+    /// Max comes in two sizes; which one is only in the tier, e.g. "default_claude_max_5x".
+    static func planName(_ raw: String, tier: String? = nil) -> String? {
         let trimmed = raw.replacingOccurrences(of: "claude_", with: "")
         guard !trimmed.isEmpty else { return nil }
+        if trimmed == "max", let tier,
+           let size = tier.range(of: "(?<=max_)[0-9]+x$", options: .regularExpression) {
+            return "Max \(tier[size])"
+        }
         return trimmed.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
     }
 
@@ -174,7 +179,8 @@ public enum ClaudeProvider {
               let oauth = root["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String, !token.isEmpty else { return nil }
         let expiresAt = JSON.double(oauth["expiresAt"]).map { Date(timeIntervalSince1970: $0 / 1000) }
-        let plan = (oauth["subscriptionType"] as? String).flatMap(planName)
+        let plan = (oauth["subscriptionType"] as? String)
+            .flatMap { planName($0, tier: oauth["rateLimitTier"] as? String) }
         return Credentials(accessToken: token, expiresAt: expiresAt, plan: plan)
     }
 }
